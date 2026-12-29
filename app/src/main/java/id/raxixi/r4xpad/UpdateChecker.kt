@@ -1,0 +1,64 @@
+package id.raxixi.r4xpad
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+object UpdateChecker {
+    private const val MANIFEST_URL = "https://raxixi.loc.cc/r4xpad-version.json"
+    private val executor = Executors.newSingleThreadExecutor()
+
+    fun check(activity: Activity) {
+        val currentCode = try {
+            val pi = activity.packageManager.getPackageInfo(activity.packageName, 0)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                pi.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pi.versionCode
+            }
+        } catch (_: Exception) {
+            return
+        }
+
+        executor.execute {
+            try {
+                val conn = (URL(MANIFEST_URL).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    requestMethod = "GET"
+                }
+                if (conn.responseCode != 200) return@execute
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+
+                val json = JSONObject(body)
+                val remoteCode = json.optInt("versionCode", 0)
+                val remoteName = json.optString("versionName", "")
+                val dlUrl = json.optString("url", "https://raxixi.loc.cc/r4xpad-latest.apk")
+                val notes = json.optString("notes", "Pembaruan tersedia.")
+
+                if (remoteCode > currentCode && !activity.isFinishing && !activity.isDestroyed) {
+                    activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runUiThread
+                        AlertDialog.Builder(activity)
+                            .setTitle("Update R4xPad v$remoteName tersedia")
+                            .setMessage(notes)
+                            .setPositiveButton("Download Update") { _, _ ->
+                                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)))
+                            }
+                            .setNegativeButton("Nanti", null)
+                            .show()
+                    }
+                }
+            } catch (_: Exception) {
+                // Diam saat offline / gagal cek update
+            }
+        }
+    }
+}

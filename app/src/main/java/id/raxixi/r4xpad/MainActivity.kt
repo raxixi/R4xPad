@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         hideSystemUi()
+        UpdateChecker.check(this)
 
         tvStatus = findViewById(R.id.tvStatus)
         val btnTarget = findViewById<Button>(R.id.btnDisplay)
