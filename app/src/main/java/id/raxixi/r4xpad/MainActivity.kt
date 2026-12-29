@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
             actions.add("Reconnect terakhir: $lastHost:$lastPort")
         }
         actions.add("Gunakan HP ini (127.0.0.1:5555 · DeX lokal)")
+        actions.add("Cek Update (raxixi.loc.cc)")
 
         AlertDialog.Builder(this)
             .setTitle("Pilih Target R4xPad")
@@ -186,6 +187,7 @@ class MainActivity : AppCompatActivity() {
                     choice.startsWith("Pilih Layar") -> showDisplayPicker()
                     choice.startsWith("Reconnect terakhir") -> connectAndSave(lastHost, lastPort)
                     choice.startsWith("Gunakan HP ini") -> connectAndSave("127.0.0.1", 5555)
+                    choice.startsWith("Cek Update") -> UpdateChecker.check(this, manual = true)
                 }
             }
             .setNegativeButton("Tutup", null)

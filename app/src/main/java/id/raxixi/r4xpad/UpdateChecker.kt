@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -13,17 +14,22 @@ object UpdateChecker {
     private const val MANIFEST_URL = "https://raxixi.loc.cc/r4xpad-version.json"
     private val executor = Executors.newSingleThreadExecutor()
 
-    fun check(activity: Activity) {
-        val currentCode = try {
+    fun check(activity: Activity, manual: Boolean = false) {
+        val (currentCode, currentName) = try {
             val pi = activity.packageManager.getPackageInfo(activity.packageName, 0)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val code = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 pi.longVersionCode.toInt()
             } else {
                 @Suppress("DEPRECATION")
                 pi.versionCode
             }
+            code to (pi.versionName ?: "")
         } catch (_: Exception) {
             return
+        }
+
+        if (manual) {
+            Toast.makeText(activity, "Mengecek update...", Toast.LENGTH_SHORT).show()
         }
 
         executor.execute {
@@ -55,9 +61,17 @@ object UpdateChecker {
                             .setNegativeButton("Nanti", null)
                             .show()
                     }
+                } else if (manual && !activity.isFinishing && !activity.isDestroyed) {
+                    activity.runOnUiThread {
+                        Toast.makeText(activity, "Sudah versi terbaru (v$currentName)", Toast.LENGTH_SHORT).show()
+                    }
                 }
             } catch (_: Exception) {
-                // Diam saat offline / gagal cek update
+                if (manual && !activity.isFinishing && !activity.isDestroyed) {
+                    activity.runOnUiThread {
+                        Toast.makeText(activity, "Gagal cek update (offline?)", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
     }
