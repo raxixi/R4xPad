@@ -1,19 +1,32 @@
 package id.raxixi.r4xpad
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.content.Context
 import android.os.Bundle
+import android.text.InputType
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var pad: UhidGamepadController
+    private lateinit var tvStatus: TextView
+    private val prefs by lazy { getSharedPreferences("r4xpad_prefs", Context.MODE_PRIVATE) }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,14 +34,14 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         hideSystemUi()
 
-        val tvStatus = findViewById<TextView>(R.id.tvStatus)
-        val btnDisplay = findViewById<Button>(R.id.btnDisplay)
+        tvStatus = findViewById(R.id.tvStatus)
+        val btnTarget = findViewById<Button>(R.id.btnDisplay)
         val btnModePad = findViewById<Button>(R.id.btnModePad)
         val btnModeTouch = findViewById<Button>(R.id.btnModeTouch)
         val layoutGamepad = findViewById<LinearLayout>(R.id.layoutGamepad)
         val layoutTouchpad = findViewById<LinearLayout>(R.id.layoutTouchpad)
 
-        btnDisplay.text = "Reconnect"
+        btnTarget.text = "Scan / Target"
 
         pad = UhidGamepadController(this) { ok, msg ->
             runOnUiThread {
@@ -36,11 +49,20 @@ class MainActivity : AppCompatActivity() {
                 tvStatus.setTextColor(if (ok) 0xFF4ADE80.toInt() else 0xFFF87171.toInt())
             }
         }
-        pad.connect("127.0.0.1", 5555)
 
-        btnDisplay.setOnClickListener {
-            pad.connect("127.0.0.1", 5555)
+        // Jangan otomatis konek ke 127.0.0.1 agar tidak salah nge-pad layar sendiri
+        val savedHost = prefs.getString("target_host", "")?.trim().orEmpty()
+        val savedPort = prefs.getInt("target_port", 5555)
+        if (savedHost.isNotEmpty() && savedHost != "127.0.0.1") {
+            pad.connect(savedHost, savedPort)
+        } else {
+            tvStatus.text = "Belum terhubung · Tap Scan / Target"
+            tvStatus.setTextColor(0xFFFBBF24.toInt())
+            tvStatus.post { showTargetDialog() }
         }
+
+        btnTarget.setOnClickListener { showTargetDialog() }
+        tvStatus.setOnClickListener { showTargetDialog() }
 
         fun setMode(gamepad: Boolean) {
             btnModePad.isSelected = gamepad
@@ -132,11 +154,174 @@ class MainActivity : AppCompatActivity() {
 
         // Touchpad tab simple controls
         val tvTouch = findViewById<TextView>(R.id.tvTouchSurface)
-        tvTouch.text = "Gunakan mode Stik PS untuk analog 360° UHID asli\nTombol di bawah untuk navigasi cepat"
+        tvTouch.text = "Gunakan mode Stik PS untuk analog 360° UHID asli\nTombol di bawah untuk navigasi cepat di target/DeX"
         findViewById<View>(R.id.btnTpTap).setOnClickListener { pad.sendKeyTap(KeyEvent.KEYCODE_DPAD_CENTER) }
         findViewById<View>(R.id.btnTpBack).setOnClickListener { pad.sendKeyTap(KeyEvent.KEYCODE_BACK) }
         findViewById<View>(R.id.btnTpHome).setOnClickListener { pad.sendKeyTap(KeyEvent.KEYCODE_HOME) }
         findViewById<View>(R.id.btnTpText).visibility = View.GONE
+    }
+
+    private fun showTargetDialog() {
+        val actions = mutableListOf<String>()
+        actions.add("Scan Device di Wi-Fi (port 5555)")
+        actions.add("Input IP : Port manual")
+        if (pad.availableDisplays.size > 1) {
+            actions.add("Pilih Layar Target (Main / DeX)")
+        }
+        val lastHost = prefs.getString("target_host", "")?.trim().orEmpty()
+        val lastPort = prefs.getInt("target_port", 5555)
+        if (lastHost.isNotEmpty() && lastHost != "127.0.0.1") {
+            actions.add("Reconnect terakhir: $lastHost:$lastPort")
+        }
+        actions.add("Gunakan HP ini (127.0.0.1:5555 · DeX lokal)")
+
+        AlertDialog.Builder(this)
+            .setTitle("Pilih Target R4xPad")
+            .setItems(actions.toTypedArray()) { _, idx ->
+                val choice = actions[idx]
+                when {
+                    choice.startsWith("Scan Device") -> scanWifiAndPick(5555)
+                    choice.startsWith("Input IP") -> showManualIpDialog()
+                    choice.startsWith("Pilih Layar") -> showDisplayPicker()
+                    choice.startsWith("Reconnect terakhir") -> connectAndSave(lastHost, lastPort)
+                    choice.startsWith("Gunakan HP ini") -> connectAndSave("127.0.0.1", 5555)
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun connectAndSave(host: String, port: Int) {
+        prefs.edit().putString("target_host", host).putInt("target_port", port).apply()
+        pad.connect(host, port)
+    }
+
+    private fun showManualIpDialog() {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val et = EditText(this).apply {
+            hint = "Contoh: 192.168.8.12:5555"
+            inputType = InputType.TYPE_CLASS_TEXT
+            val lastHost = prefs.getString("target_host", "").orEmpty()
+            val lastPort = prefs.getInt("target_port", 5555)
+            if (lastHost.isNotEmpty() && lastHost != "127.0.0.1") {
+                setText("$lastHost:$lastPort")
+            }
+        }
+        wrap.addView(et)
+
+        AlertDialog.Builder(this)
+            .setTitle("Input IP Target ADB")
+            .setView(wrap)
+            .setPositiveButton("Connect") { _, _ ->
+                val raw = et.text.toString().trim()
+                if (raw.isEmpty()) return@setPositiveButton
+                val host = raw.substringBefore(":").trim()
+                val port = raw.substringAfter(":", "5555").trim().toIntOrNull() ?: 5555
+                if (host.isNotEmpty()) {
+                    connectAndSave(host, port)
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showDisplayPicker() {
+        val displays = pad.availableDisplays
+        if (displays.isEmpty()) {
+            Toast.makeText(this, "Belum ada daftar layar", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = displays.map { it.second }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pilih Layar Target (HOME/BACK)")
+            .setItems(labels) { _, idx ->
+                val sel = displays[idx]
+                pad.selectDisplay(sel.first)
+                Toast.makeText(this, "Target layar: ${sel.second}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun getLocalPrefix(): Pair<String, String>? {
+        return try {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
+                            return ip.substringBeforeLast(".") to ip
+                        }
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun scanWifiAndPick(port: Int) {
+        val info = getLocalPrefix()
+        if (info == null) {
+            Toast.makeText(this, "Tidak terhubung ke Wi-Fi / LAN", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val (prefix, myIp) = info
+        tvStatus.text = "Scanning Wi-Fi $prefix.0/24:$port..."
+        tvStatus.setTextColor(0xFFFBBF24.toInt())
+
+        val pool = Executors.newFixedThreadPool(40)
+        val found = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val remaining = AtomicInteger(254)
+
+        for (i in 1..254) {
+            val ip = "$prefix.$i"
+            pool.execute {
+                try {
+                    if (ip != myIp) {
+                        Socket().use { sock ->
+                            sock.connect(InetSocketAddress(ip, port), 260)
+                            found.add("$ip:$port")
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    if (remaining.decrementAndGet() == 0) {
+                        pool.shutdown()
+                        val sorted = found.toList().sorted()
+                        runOnUiThread {
+                            if (sorted.isEmpty()) {
+                                tvStatus.text = "Tidak ada device ADB di Wi-Fi"
+                                tvStatus.setTextColor(0xFFF87171.toInt())
+                                Toast.makeText(this, "Tidak ada device ADB ditemukan di $prefix.0/24:$port", Toast.LENGTH_LONG).show()
+                            } else {
+                                tvStatus.text = "Ditemukan ${sorted.size} device · pilih target"
+                                tvStatus.setTextColor(0xFF4ADE80.toInt())
+                                AlertDialog.Builder(this)
+                                    .setTitle("Pilih Device Target")
+                                    .setItems(sorted.toTypedArray()) { _, idx ->
+                                        val sel = sorted[idx]
+                                        val h = sel.substringBefore(":")
+                                        val p = sel.substringAfter(":", "5555").toIntOrNull() ?: 5555
+                                        connectAndSave(h, p)
+                                    }
+                                    .setNegativeButton("Batal", null)
+                                    .show()
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun hideSystemUi() {

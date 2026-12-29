@@ -112,6 +112,10 @@ class UhidGamepadController(
     private var serverStream: AdbStream? = null
     private var controlStream: AdbStream? = null
     @Volatile private var controlOut: DataOutputStream? = null
+    @Volatile var currentHost: String = ""
+    @Volatile var currentPort: Int = 5555
+    @Volatile var targetDisplayId: Int = 0
+    @Volatile var availableDisplays: List<Pair<Int, String>> = emptyList()
 
     // Gamepad state
     @Volatile private var buttonsMask = 0
@@ -135,14 +139,22 @@ class UhidGamepadController(
         return AdbKeyPair.read(priv, pub)
     }
 
-    fun connect(host: String = "127.0.0.1", port: Int = 5555) {
+    fun connect(host: String, port: Int = 5555) {
         executor.execute {
             try {
                 closeInternal()
-                onStatus(false, "Menghubungkan ADB & UHID...")
+                currentHost = host
+                currentPort = port
+                onStatus(false, "Menghubungkan ke $host:$port...")
                 val kp = loadOrCreateKeyPair()
                 val conn = Dadb.create(host, port, kp)
                 dadb = conn
+
+                // Deteksi display virtual/DeX agar HOME/BACK tidak salah sasaran ke layar utama
+                val displays = parseDisplays(conn)
+                availableDisplays = displays
+                val dex = displays.firstOrNull { it.first != 0 }
+                targetDisplayId = dex?.first ?: 0
 
                 val localJar = File(context.cacheDir, "r4xpad-server.jar")
                 context.assets.open("scrcpy-server.jar").use { input ->
@@ -204,12 +216,44 @@ class UhidGamepadController(
 
                 connected.set(true)
                 sendReportNow()
-                onStatus(true, "UHID Gamepad AKTIF · 360° Siap")
+                val dispLabel = if (targetDisplayId != 0) "DeX #$targetDisplayId" else "Main #0"
+                onStatus(true, "UHID OK · $host:$port ($dispLabel)")
             } catch (e: Exception) {
                 Log.e(TAG, "UHID connect failed", e)
                 connected.set(false)
-                onStatus(false, "UHID Error: ${e.javaClass.simpleName}: ${e.message}")
+                onStatus(false, "Gagal $host:$port: ${e.javaClass.simpleName}")
             }
+        }
+    }
+
+    private fun parseDisplays(conn: Dadb): List<Pair<Int, String>> {
+        return try {
+            val out = conn.shell("dumpsys display").output
+            val list = mutableListOf<Pair<Int, String>>()
+            val regex = Regex("""mBaseDisplayInfo=DisplayInfo\{"([^"]+)",\s*displayId\s+(\d+).*?real\s+(\d+)\s*x\s*(\d+)""")
+            for (line in out.lineSequence()) {
+                val m = regex.find(line) ?: continue
+                val name = m.groupValues[1]
+                val id = m.groupValues[2].toIntOrNull() ?: continue
+                val w = m.groupValues[3]
+                val h = m.groupValues[4]
+                if (list.none { it.first == id }) {
+                    val label = if (id == 0) "Main #0 (${w}x${h})" else "DeX #$id · $name (${w}x${h})"
+                    list.add(id to label)
+                }
+            }
+            if (list.isEmpty()) list.add(0 to "Main #0")
+            list.sortedByDescending { it.first }
+        } catch (_: Exception) {
+            listOf(0 to "Main #0")
+        }
+    }
+
+    fun selectDisplay(displayId: Int) {
+        targetDisplayId = displayId
+        val dispLabel = if (displayId != 0) "DeX #$displayId" else "Main #0"
+        if (connected.get()) {
+            onStatus(true, "UHID OK · $currentHost:$currentPort ($dispLabel)")
         }
     }
 
@@ -294,7 +338,15 @@ class UhidGamepadController(
 
     fun sendKeyTap(keyCode: Int) {
         if (!connected.get()) return
+        val dispId = targetDisplayId
         executor.execute {
+            val conn = dadb
+            if (conn != null && dispId != 0) {
+                try {
+                    conn.shell("input -d $dispId keyevent $keyCode")
+                    return@execute
+                } catch (_: Exception) { }
+            }
             val out = controlOut ?: return@execute
             try {
                 out.writeByte(TYPE_INJECT_KEYCODE)
