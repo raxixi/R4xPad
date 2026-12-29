@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_root">#090C12</color>
+    <color name="bg_bar">#111827</color>
+    <color name="bg_btn">#1B2435</color>
+    <color name="bg_btn_press">#2B3B56</color>
+    <color name="accent">#38BDF8</color>
+    <color name="text_primary">#F1F5F9</color>
+    <color name="text_muted">#94A3B8</color>
+    <color name="ps_triangle">#4ADE80</color>
+    <color name="ps_circle">#F87171</color>
+    <color name="ps_cross">#60A5FA</color>
+    <color name="ps_square">#F472B6</color>
+    <color name="border_subtle">#273449</color>
+</resources>
