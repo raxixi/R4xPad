@@ -29,7 +29,7 @@
 
 ## Alur Pakai (Workflow)
 1. **Jalankan Mode DeX** terlebih dahulu:
-   - Di **Laptop:** buka **`RapScrcpy` (`R4xDesk`)** → centang **Mode DeX (1080p)** → **Mulai**.
+   - Di **Laptop:** buka **`R4xDesk`** → centang **Mode DeX (1080p)** → **Mulai**.
    - Atau di **TV / STB:** buka **`R4xCast`** → pilih **Mode DeX** → **CONNECT KE TV**.
 2. Buka **`R4xPad`** di layar normal HP Android.
 3. Tekan tombol **`Display`** di pojok kanan atas → pilih **`DeX #<ID>`** (virtual display yang sedang aktif).
@@ -38,7 +38,7 @@
    - Pilih tab **`Touchpad`** untuk swipe/tap desktop atau tekan **`KETIK TEKS`** untuk mengetik ke DeX.
 
 ## Ekosistem R4x
-- Desktop Client: [RapScrcpy (`R4xDesk`)](https://github.com/raxixi/RapScrcpy)
+- Desktop Client: [R4xDesk](https://github.com/raxixi/R4xDesk)
 - Android TV / STB Receiver: [R4xCast](https://github.com/raxixi/R4xCast)
 - Virtual Controller: [R4xPad](https://github.com/raxixi/R4xPad)
 - Portofolio: [raxixi.loc.cc](https://raxixi.loc.cc)
