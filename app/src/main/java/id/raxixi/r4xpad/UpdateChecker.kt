@@ -45,7 +45,7 @@ object UpdateChecker {
 
                 if (remoteCode > currentCode && !activity.isFinishing && !activity.isDestroyed) {
                     activity.runOnUiThread {
-                        if (activity.isFinishing || activity.isDestroyed) return@runUiThread
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         AlertDialog.Builder(activity)
                             .setTitle("Update R4xPad v$remoteName tersedia")
                             .setMessage(notes)
