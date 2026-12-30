@@ -35,6 +35,8 @@ class JoystickView @JvmOverloads constructor(
     private var knobX = 0f
     private var knobY = 0f
     private var active = false
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private val deadzone = 0.06f
 
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
@@ -55,32 +57,63 @@ class JoystickView @JvmOverloads constructor(
         val cy = height / 2f
         val maxR = (min(cx, cy) - 16f) * 0.68f
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                var dx = event.x - cx
-                var dy = event.y - cy
-                val dist = hypot(dx, dy)
-                if (dist > maxR && maxR > 0f) {
-                    dx = dx / dist * maxR
-                    dy = dy / dist * maxR
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
+                updateKnob(event.getX(0) - cx, event.getY(0) - cy, maxR)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val idx = event.findPointerIndex(activePointerId)
+                if (idx >= 0) {
+                    updateKnob(event.getX(idx) - cx, event.getY(idx) - cy, maxR)
                 }
-                knobX = dx
-                knobY = dy
-                active = true
-                invalidate()
-                if (maxR > 0f) {
-                    onMove?.invoke(dx / maxR, dy / maxR, true)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val idx = event.actionIndex
+                if (event.getPointerId(idx) == activePointerId) {
+                    resetKnob()
                 }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                knobX = 0f
-                knobY = 0f
-                active = false
-                invalidate()
-                onMove?.invoke(0f, 0f, false)
+                resetKnob()
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun updateKnob(rawDx: Float, rawDy: Float, maxR: Float) {
+        var dx = rawDx
+        var dy = rawDy
+        val dist = hypot(dx, dy)
+        if (dist > maxR && maxR > 0f) {
+            dx = dx / dist * maxR
+            dy = dy / dist * maxR
+        }
+        knobX = dx
+        knobY = dy
+        active = true
+        invalidate()
+        if (maxR > 0f) {
+            val nx = dx / maxR
+            val ny = dy / maxR
+            val normDist = hypot(nx, ny)
+            if (normDist < deadzone) {
+                onMove?.invoke(0f, 0f, true)
+            } else {
+                onMove?.invoke(nx, ny, true)
+            }
+        }
+    }
+
+    private fun resetKnob() {
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        knobX = 0f
+        knobY = 0f
+        active = false
+        invalidate()
+        onMove?.invoke(0f, 0f, false)
     }
 }

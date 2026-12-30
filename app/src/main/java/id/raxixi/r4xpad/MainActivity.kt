@@ -53,6 +53,8 @@ class MainActivity : AppCompatActivity() {
                 tvStatus.setTextColor(if (ok) 0xFF4ADE80.toInt() else 0xFFF87171.toInt())
             }
         }
+        pad.invertLeftY = prefs.getBoolean("invert_left_y", false)
+        pad.invertRightY = prefs.getBoolean("invert_right_y", false)
 
         // Jangan otomatis konek ke 127.0.0.1 agar tidak salah nge-pad layar sendiri
         val savedHost = prefs.getString("target_host", "")?.trim().orEmpty()
@@ -178,6 +180,10 @@ class MainActivity : AppCompatActivity() {
             actions.add("Reconnect terakhir: $lastHost:$lastPort")
         }
         actions.add("Gunakan HP ini (127.0.0.1:5555 · DeX lokal)")
+        val invL = if (pad.invertLeftY) "ON" else "OFF"
+        val invR = if (pad.invertRightY) "ON" else "OFF"
+        actions.add("Invert Y Analog Kiri: $invL")
+        actions.add("Invert Y Analog Kanan: $invR")
         actions.add("Cek Update (raxixi.loc.cc)")
 
         AlertDialog.Builder(this)
@@ -190,6 +196,16 @@ class MainActivity : AppCompatActivity() {
                     choice.startsWith("Pilih Layar") -> showDisplayPicker()
                     choice.startsWith("Reconnect terakhir") -> connectAndSave(lastHost, lastPort)
                     choice.startsWith("Gunakan HP ini") -> connectAndSave("127.0.0.1", 5555)
+                    choice.startsWith("Invert Y Analog Kiri") -> {
+                        pad.invertLeftY = !pad.invertLeftY
+                        prefs.edit().putBoolean("invert_left_y", pad.invertLeftY).apply()
+                        Toast.makeText(this, "Invert Y Analog Kiri: ${if (pad.invertLeftY) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                    }
+                    choice.startsWith("Invert Y Analog Kanan") -> {
+                        pad.invertRightY = !pad.invertRightY
+                        prefs.edit().putBoolean("invert_right_y", pad.invertRightY).apply()
+                        Toast.makeText(this, "Invert Y Analog Kanan: ${if (pad.invertRightY) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                    }
                     choice.startsWith("Cek Update") -> UpdateChecker.check(this, manual = true)
                 }
             }

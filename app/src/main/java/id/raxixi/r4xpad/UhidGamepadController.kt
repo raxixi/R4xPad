@@ -118,6 +118,7 @@ class UhidGamepadController(
     @Volatile var availableDisplays: List<Pair<Int, String>> = emptyList()
 
     // Gamepad state
+    private val stateLock = Any()
     @Volatile private var buttonsMask = 0
     @Volatile private var dpadUp = false
     @Volatile private var dpadDown = false
@@ -129,6 +130,8 @@ class UhidGamepadController(
     @Volatile private var ry = 128
     @Volatile private var lt = 0
     @Volatile private var rt = 0
+    @Volatile var invertLeftY = false
+    @Volatile var invertRightY = false
 
     private fun loadOrCreateKeyPair(): AdbKeyPair {
         val priv = File(context.filesDir, "adbkey")
@@ -203,11 +206,13 @@ class UhidGamepadController(
                 controlOut = out
 
                 // Register real virtual HID gamepad via /dev/uhid
+                // Gunakan VID:PID netral (0x1209:0x5234) agar Android memakai Generic.kl
+                // (TIDAK pakai 0x045E:0x02E0 yang memicu Vendor_045e_Product_02e0.kl & mengacak tombol/axis!)
                 val devName = "R4xPad Gamepad".toByteArray(Charsets.UTF_8)
                 out.writeByte(TYPE_UHID_CREATE)
                 out.writeShort(GAMEPAD_ID)
-                out.writeShort(0x045E) // Standard Microsoft/Xbox-compatible VID
-                out.writeShort(0x02E0) // Standard HID gamepad PID
+                out.writeShort(0x1209) // pid.codes generic VID -> Generic.kl
+                out.writeShort(0x5234) // R4xPad PID
                 out.writeByte(devName.size)
                 out.write(devName)
                 out.writeShort(HID_REPORT_DESC.size)
@@ -273,18 +278,20 @@ class UhidGamepadController(
 
     private fun sendReportNow() {
         val out = controlOut ?: return
-        val mask = buttonsMask
-        val report = byteArrayOf(
-            (mask and 0xFF).toByte(),
-            ((mask ushr 8) and 0xFF).toByte(),
-            (hatValue() and 0x0F).toByte(),
-            (lx and 0xFF).toByte(),
-            (ly and 0xFF).toByte(),
-            (rx and 0xFF).toByte(),
-            (ry and 0xFF).toByte(),
-            (lt and 0xFF).toByte(),
-            (rt and 0xFF).toByte()
-        )
+        val report = synchronized(stateLock) {
+            val mask = buttonsMask
+            byteArrayOf(
+                (mask and 0xFF).toByte(),
+                ((mask ushr 8) and 0xFF).toByte(),
+                (hatValue() and 0x0F).toByte(),
+                (lx and 0xFF).toByte(),
+                (ly and 0xFF).toByte(),
+                (rx and 0xFF).toByte(),
+                (ry and 0xFF).toByte(),
+                (lt and 0xFF).toByte(),
+                (rt and 0xFF).toByte()
+            )
+        }
         try {
             out.writeByte(TYPE_UHID_INPUT)
             out.writeShort(GAMEPAD_ID)
@@ -304,35 +311,45 @@ class UhidGamepadController(
     }
 
     fun setButton(bit: Int, pressed: Boolean) {
-        buttonsMask = if (pressed) {
-            buttonsMask or (1 shl bit)
-        } else {
-            buttonsMask and (1 shl bit).inv()
+        synchronized(stateLock) {
+            buttonsMask = if (pressed) {
+                buttonsMask or (1 shl bit)
+            } else {
+                buttonsMask and (1 shl bit).inv()
+            }
+            if (bit == BTN_L2) lt = if (pressed) 255 else 0
+            if (bit == BTN_R2) rt = if (pressed) 255 else 0
         }
-        if (bit == BTN_L2) lt = if (pressed) 255 else 0
-        if (bit == BTN_R2) rt = if (pressed) 255 else 0
         scheduleReport()
     }
 
     fun setDpad(dir: String, pressed: Boolean) {
-        when (dir) {
-            "up" -> dpadUp = pressed
-            "down" -> dpadDown = pressed
-            "left" -> dpadLeft = pressed
-            "right" -> dpadRight = pressed
+        synchronized(stateLock) {
+            when (dir) {
+                "up" -> dpadUp = pressed
+                "down" -> dpadDown = pressed
+                "left" -> dpadLeft = pressed
+                "right" -> dpadRight = pressed
+            }
         }
         scheduleReport()
     }
 
     fun setLeftStick(dx: Float, dy: Float) {
-        lx = ((dx.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
-        ly = ((dy.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
+        val adjY = if (invertLeftY) -dy else dy
+        synchronized(stateLock) {
+            lx = ((dx.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
+            ly = ((adjY.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
+        }
         scheduleReport()
     }
 
     fun setRightStick(dx: Float, dy: Float) {
-        rx = ((dx.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
-        ry = ((dy.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
+        val adjY = if (invertRightY) -dy else dy
+        synchronized(stateLock) {
+            rx = ((dx.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
+            ry = ((adjY.coerceIn(-1f, 1f) + 1f) * 127.5f).roundToInt().coerceIn(0, 255)
+        }
         scheduleReport()
     }
 
