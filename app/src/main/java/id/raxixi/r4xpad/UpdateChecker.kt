@@ -37,9 +37,20 @@ object UpdateChecker {
                 val conn = (URL(MANIFEST_URL).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 6000
                     readTimeout = 6000
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache")
                     requestMethod = "GET"
                 }
-                if (conn.responseCode != 200) return@execute
+                val code = conn.responseCode
+                if (code != 200) {
+                    conn.disconnect()
+                    if (manual && !activity.isFinishing && !activity.isDestroyed) {
+                        activity.runOnUiThread {
+                            Toast.makeText(activity, "Gagal cek update (HTTP $code)", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    return@execute
+                }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
 

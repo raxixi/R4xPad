@@ -27,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pad: UhidGamepadController
     private lateinit var tvStatus: TextView
     private val prefs by lazy { getSharedPreferences("r4xpad_prefs", Context.MODE_PRIVATE) }
+    @Volatile private var scanning = false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -292,11 +293,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scanWifiAndPick(port: Int) {
+        if (scanning) {
+            Toast.makeText(this, "Scan Wi-Fi masih berjalan...", Toast.LENGTH_SHORT).show()
+            return
+        }
         val info = getLocalPrefix()
         if (info == null) {
             Toast.makeText(this, "Tidak terhubung ke Wi-Fi / LAN", Toast.LENGTH_SHORT).show()
             return
         }
+        scanning = true
         val (prefix, myIp) = info
         tvStatus.text = "Scanning Wi-Fi $prefix.0/24:$port..."
         tvStatus.setTextColor(0xFFFBBF24.toInt())
@@ -321,6 +327,8 @@ class MainActivity : AppCompatActivity() {
                         pool.shutdown()
                         val sorted = found.toList().sorted()
                         runOnUiThread {
+                            scanning = false
+                            if (isFinishing || isDestroyed) return@runOnUiThread
                             if (sorted.isEmpty()) {
                                 tvStatus.text = "Tidak ada device ADB di Wi-Fi"
                                 tvStatus.setTextColor(0xFFF87171.toInt())

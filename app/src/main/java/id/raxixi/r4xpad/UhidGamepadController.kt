@@ -220,6 +220,7 @@ class UhidGamepadController(
                 out.flush()
 
                 connected.set(true)
+                resetState()
                 sendReportNow()
                 val dispLabel = if (targetDisplayId != 0) "DeX #$targetDisplayId" else "Main #0"
                 onStatus(true, "UHID OK · $host:$port ($dispLabel)")
@@ -305,9 +306,25 @@ class UhidGamepadController(
         }
     }
 
+    private fun resetState() {
+        synchronized(stateLock) {
+            buttonsMask = 0
+            dpadUp = false
+            dpadDown = false
+            dpadLeft = false
+            dpadRight = false
+            lx = 128
+            ly = 128
+            rx = 128
+            ry = 128
+            lt = 0
+            rt = 0
+        }
+    }
+
     private fun scheduleReport() {
-        if (!connected.get()) return
-        executor.execute { sendReportNow() }
+        if (!connected.get() || executor.isShutdown) return
+        runCatching { executor.execute { sendReportNow() } }
     }
 
     fun setButton(bit: Int, pressed: Boolean) {
@@ -354,9 +371,9 @@ class UhidGamepadController(
     }
 
     fun sendKeyTap(keyCode: Int) {
-        if (!connected.get()) return
+        if (!connected.get() || executor.isShutdown) return
         val dispId = targetDisplayId
-        executor.execute {
+        runCatching { executor.execute {
             val conn = dadb
             if (conn != null && dispId != 0) {
                 try {
@@ -378,7 +395,7 @@ class UhidGamepadController(
                 out.writeInt(0)
                 out.flush()
             } catch (_: Exception) { }
-        }
+        } }
     }
 
     private fun closeInternal() {
@@ -401,7 +418,9 @@ class UhidGamepadController(
     }
 
     fun close() {
-        executor.execute { closeInternal() }
+        runCatching {
+            if (!executor.isShutdown) executor.execute { closeInternal() }
+        }
         executor.shutdown()
     }
 }
